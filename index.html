@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>番茄鐘</title>
+<style>
+  :root{
+    --bg:#1a1b23; --card:#22232e; --accent:#ff6b6b; --text:#eee; --sub:#9aa;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Helvetica Neue",sans-serif;
+    background:var(--bg); color:var(--text); padding:20px; padding-bottom:60px;
+  }
+  h1{font-size:20px; text-align:center; margin-bottom:20px;}
+  .card{background:var(--card); border-radius:16px; padding:20px; margin-bottom:16px;}
+  .timer{font-size:64px; text-align:center; font-weight:600; letter-spacing:2px; margin:10px 0;}
+  .subject-row{display:flex; gap:8px; margin-bottom:14px;}
+  input[type=text], select{
+    flex:1; padding:10px; border-radius:10px; border:none; background:#2e2f3b; color:var(--text); font-size:15px;
+  }
+  .minutes-row{display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:10px;}
+  .minutes-row input{width:70px; text-align:center;}
+  .btn-row{display:flex; gap:10px; justify-content:center; margin-top:10px;}
+  button{
+    border:none; border-radius:12px; padding:12px 20px; font-size:16px; font-weight:600;
+    background:var(--accent); color:#fff;
+  }
+  button.secondary{background:#3a3b48; color:var(--text);}
+  button:active{opacity:0.7;}
+  .stats-header{display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;}
+  .range-btns button{padding:6px 12px; font-size:13px; background:#3a3b48;}
+  .range-btns button.active{background:var(--accent);}
+  .bar-row{display:flex; align-items:center; margin:8px 0; font-size:14px;}
+  .bar-label{width:70px; flex-shrink:0; color:var(--sub); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .bar-track{flex:1; background:#2e2f3b; border-radius:6px; height:20px; margin:0 8px; overflow:hidden;}
+  .bar-fill{height:100%; background:linear-gradient(90deg,#ff6b6b,#ffa36b); border-radius:6px;}
+  .bar-value{width:56px; text-align:right; color:var(--sub); font-size:13px;}
+  .empty{color:var(--sub); text-align:center; padding:10px; font-size:14px;}
+</style>
+</head>
+<body>
+
+<h1>🍅 番茄鐘</h1>
+
+<div class="card">
+  <div class="subject-row">
+    <input type="text" id="subjectInput" placeholder="輸入科目名稱，例如：數學">
+  </div>
+  <div class="minutes-row">
+    <button class="secondary" onclick="changeMinutes(-5)">-5</button>
+    <input type="number" id="minutesInput" value="30" min="1">
+    <span>分鐘</span>
+    <button class="secondary" onclick="changeMinutes(5)">+5</button>
+  </div>
+  <div class="timer" id="timerDisplay">30:00</div>
+  <div class="btn-row">
+    <button id="startBtn" onclick="toggleTimer()">開始</button>
+    <button class="secondary" onclick="resetTimer()">重置</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="stats-header">
+    <strong>科目統計</strong>
+    <div class="range-btns">
+      <button id="rangeToday" class="active" onclick="setRange('today')">今日</button>
+      <button id="rangeWeek" onclick="setRange('week')">本週</button>
+      <button id="rangeAll" onclick="setRange('all')">全部</button>
+    </div>
+  </div>
+  <div id="chart"></div>
+</div>
+
+<script>
+let totalSeconds = 30*60;
+let remaining = totalSeconds;
+let timerId = null;
+let running = false;
+let range = 'today';
+
+const STORAGE_KEY = 'pomodoro_sessions';
+
+function loadSessions(){
+  try{
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+  }catch(e){ return []; }
+}
+function saveSession(subject, minutes){
+  const sessions = loadSessions();
+  sessions.push({subject: subject || '未命名', minutes: minutes, date: new Date().toISOString()});
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+  renderChart();
+}
+
+function formatTime(sec){
+  const m = Math.floor(sec/60).toString().padStart(2,'0');
+  const s = (sec%60).toString().padStart(2,'0');
+  return m+':'+s;
+}
+
+function updateDisplay(){
+  document.getElementById('timerDisplay').textContent = formatTime(remaining);
+}
+
+function changeMinutes(delta){
+  if(running) return;
+  const input = document.getElementById('minutesInput');
+  let val = parseInt(input.value) + delta;
+  if(val < 1) val = 1;
+  input.value = val;
+  totalSeconds = val*60;
+  remaining = totalSeconds;
+  updateDisplay();
+}
+
+document.getElementById('minutesInput').addEventListener('change', function(){
+  if(running) return;
+  let val = parseInt(this.value) || 30;
+  if(val < 1) val = 1;
+  this.value = val;
+  totalSeconds = val*60;
+  remaining = totalSeconds;
+  updateDisplay();
+});
+
+function toggleTimer(){
+  const btn = document.getElementById('startBtn');
+  if(!running){
+    running = true;
+    btn.textContent = '暫停';
+    timerId = setInterval(tick, 1000);
+  } else {
+    running = false;
+    btn.textContent = '開始';
+    clearInterval(timerId);
+  }
+}
+
+function tick(){
+  remaining--;
+  updateDisplay();
+  if(remaining <= 0){
+    clearInterval(timerId);
+    running = false;
+    document.getElementById('startBtn').textContent = '開始';
+    playAlert();
+    const subject = document.getElementById('subjectInput').value.trim();
+    const minutes = totalSeconds/60;
+    saveSession(subject, minutes);
+    remaining = totalSeconds;
+    updateDisplay();
+  }
+}
+
+function resetTimer(){
+  clearInterval(timerId);
+  running = false;
+  document.getElementById('startBtn').textContent = '開始';
+  remaining = totalSeconds;
+  updateDisplay();
+}
+
+// 提示音效（不需外部檔案，用 Web Audio API 產生嗶聲）
+function playAlert(){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const beep = (time, freq) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.3, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time+0.4);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(time); osc.stop(time+0.4);
+    };
+    const now = ctx.currentTime;
+    beep(now, 880);
+    beep(now+0.5, 880);
+    beep(now+1.0, 1100);
+  }catch(e){ console.log('無法播放音效', e); }
+  if(navigator.vibrate) navigator.vibrate([200,100,200]);
+}
+
+function setRange(r){
+  range = r;
+  ['rangeToday','rangeWeek','rangeAll'].forEach(id=>{
+    document.getElementById(id).classList.remove('active');
+  });
+  document.getElementById('range'+r.charAt(0).toUpperCase()+r.slice(1)).classList.add('active');
+  renderChart();
+}
+
+function filterSessions(sessions){
+  const now = new Date();
+  if(range === 'all') return sessions;
+  return sessions.filter(s=>{
+    const d = new Date(s.date);
+    if(range === 'today'){
+      return d.toDateString() === now.toDateString();
+    } else if(range === 'week'){
+      const diffDays = (now - d) / (1000*60*60*24);
+      return diffDays <= 7;
+    }
+    return true;
+  });
+}
+
+function renderChart(){
+  const sessions = filterSessions(loadSessions());
+  const totals = {};
+  sessions.forEach(s=>{
+    totals[s.subject] = (totals[s.subject]||0) + s.minutes;
+  });
+  const entries = Object.entries(totals).sort((a,b)=>b[1]-a[1]);
+  const chart = document.getElementById('chart');
+  if(entries.length === 0){
+    chart.innerHTML = '<div class="empty">目前沒有紀錄</div>';
+    return;
+  }
+  const max = Math.max(...entries.map(e=>e[1]));
+  chart.innerHTML = entries.map(([subject, mins])=>{
+    const pct = Math.max(4, (mins/max)*100);
+    return `<div class="bar-row">
+      <div class="bar-label">${escapeHtml(subject)}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+      <div class="bar-value">${mins} 分</div>
+    </div>`;
+  }).join('');
+}
+
+function escapeHtml(str){
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+updateDisplay();
+renderChart();
+</script>
+</body>
+</html>
